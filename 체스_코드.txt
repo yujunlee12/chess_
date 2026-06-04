@@ -1,0 +1,803 @@
+import java.util.*;
+
+enum Color { WHITE, BLACK }
+enum Piece { PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING }
+
+class Main {
+    public static void main(String[] args) {
+        Game_Manager G_M = new Game_Manager();
+        G_M.board.first_setting();
+
+        while (!Game_Manager.game_end) {
+            G_M.board.show();
+            G_M.select_move();
+        }
+    }
+}
+
+class Game_Manager {
+    static int white_score;
+    static int black_score;
+    static boolean game_end = false;
+    public static int turn = 1;
+
+    public Board board;
+    private Scanner scanner = new Scanner(System.in);
+
+    public Game_Manager() {
+        board = new Board();
+    }
+
+    private void turn_change() {
+        turn *= -1;
+
+        String turn_string = (turn == 1) ? "백" : "흑";
+        Color nowTurnColor = (turn == 1) ? Color.WHITE : Color.BLACK;
+
+        board.move_able_list(nowTurnColor);
+        boolean check = board.isCheck(nowTurnColor);
+
+        Check(check);
+
+        if (check && board.check_able_list.isEmpty()) {
+            System.out.println("체크메이트 " + turn_string + " 패배");
+            game_end = true;
+            return;
+        }
+
+        System.out.println("차례: " + turn_string);
+    }
+
+    public void select_move() {
+        Color nowTurnColor = (turn == 1) ? Color.WHITE : Color.BLACK;
+
+        board.move_able_list(nowTurnColor);
+        boolean check = board.isCheck(nowTurnColor);
+
+        if (check) {
+            showLegalMoveMap();
+        }
+
+        System.out.println("움직일 기물 선택: ");
+        Position from = inputToPosition(scanner.nextLine());
+        if (from == null) return;
+
+        Base_Piece piece = board.get(from);
+
+        if (piece == null) {
+            System.out.println("그 위치에는 기물이 없습니다.");
+            return;
+        }
+
+        if ((turn == 1 && piece.color == Color.BLACK) || (turn == -1 && piece.color == Color.WHITE)) {
+            System.out.println("해당 차례가 아닙니다.");
+            return;
+        }
+
+        ArrayList<Position> legalMoves = board.check_able_list.get(piece);
+
+        if (legalMoves == null) {
+            if (check) System.out.println("체크를 해소할 수 없는 기물입니다.");
+            else System.out.println("이동 가능 위치가 없습니다.");
+            return;
+        }
+
+        showPositionList(legalMoves);
+
+        System.out.println("이동할 위치 선택: ");
+        Position target = inputToPosition(scanner.nextLine());
+        if (target == null) return;
+
+        if (isValidMoveInList(legalMoves, target)) {
+            board.move_set(piece, target);
+            turn_change();
+        } else {
+            System.out.println("이동할 수 없는 위치입니다.");
+        }
+    }
+
+    public void showLegalMoveMap() {
+        System.out.println("체크 상태에서 가능한 이동:");
+
+        for (Base_Piece piece : board.check_able_list.keySet()) {
+            System.out.print(piece.getShowType() + " " + (char)(piece.getPosition().x + 96) + piece.getPosition().y + " -> ");
+
+            ArrayList<Position> moves = board.check_able_list.get(piece);
+
+            for (Position p : moves) {
+                System.out.print((char)(p.x + 96) + "" + p.y + " ");
+            }
+
+            System.out.println();
+        }
+    }
+
+    public Position inputToPosition(String input) {
+        input = input.toLowerCase();
+
+        if (input.length() != 2) {
+            System.out.println("입력은 e2처럼 2글자여야 합니다.");
+            return null;
+        }
+
+        char file = input.charAt(0);
+        char rank = input.charAt(1);
+
+        if (file < 'a' || file > 'h') {
+            System.out.println("가로 좌표는 a~h여야 합니다.");
+            return null;
+        }
+
+        if (rank < '1' || rank > '8') {
+            System.out.println("세로 좌표는 1~8이어야 합니다.");
+            return null;
+        }
+
+        return new Position(file - 'a' + 1, rank - '0');
+    }
+
+    public void Check(boolean ischeck) {
+        String turn_str = (turn == 1) ? "백" : "흑";
+        if (ischeck) System.out.println(turn_str + " 체크");
+    }
+
+    public void showPositionList(ArrayList<Position> list) {
+        System.out.print("이동 가능 위치: ");
+
+        for (Position p : list) {
+            System.out.print((char)(p.x + 96) + "" + p.y + " ");
+        }
+
+        System.out.println();
+    }
+
+    public boolean isValidMoveInList(ArrayList<Position> list, Position target) {
+        for (Position p : list) {
+            if (p.x == target.x && p.y == target.y) return true;
+        }
+
+        return false;
+    }
+}
+
+class Board {
+    private Base_Piece[][] board = new Base_Piece[8][8];
+    private Base_Piece lastMovedPiece=null;
+    private Position lastFrom;
+    private Position lastTo;
+    private boolean checkingMode = false;
+    public HashMap<Base_Piece, ArrayList<Position>> check_able_list = new HashMap<>();
+
+    public boolean isCheckingMode() {
+        return checkingMode;
+    }
+
+    public Base_Piece get(Position pos) {
+        return board[pos.x - 1][pos.y - 1];
+    }
+
+    public void set(Base_Piece b_piece, Position pos) {
+        board[pos.x - 1][pos.y - 1] = b_piece;
+    }
+
+    public boolean moveable(Base_Piece piece, Position target) {
+        Base_Piece captured = get(target);
+        Position origin = piece.getPosition();
+
+        set(piece, target);
+        set(null, origin);
+        piece.setPosition(target);
+
+        boolean stillCheck = isCheck(piece.color);
+
+        set(piece, origin);
+        set(captured, target);
+        piece.setPosition(origin);
+
+        return !stillCheck;
+    }
+
+    public void move_able_list(Color now_color) {
+        check_able_list.clear();
+
+        for (int y = 1; y <= 8; y++) {
+            for (int x = 1; x <= 8; x++) {
+                Base_Piece piece = get(new Position(x, y));
+
+                if (piece != null && piece.getColor() == now_color) {
+                    ArrayList<Position> validList = new ArrayList<>();
+
+                    piece.generateMoves(this);
+
+                    for (int i = 0; i < piece.getMoveCount(); i++) {
+                        Position target = piece.getMoveList()[i];
+
+                        if (moveable(piece, target)) {
+                            validList.add(target);
+                        }
+                    }
+
+                    if (!validList.isEmpty()) {
+                        check_able_list.put(piece, validList);
+                    }
+                }
+            }
+        }
+    }
+
+    public void move_set(Base_Piece piece, Position arrive) {
+        Base_Piece captured = get(arrive);
+        Position origin = piece.getPosition();
+        lastFrom=piece.getPosition();
+
+        if (captured != null) {
+            if (piece.color == Color.WHITE) Game_Manager.white_score += score(captured.pieceType);
+            else Game_Manager.black_score += score(captured.pieceType);
+
+            if (captured.pieceType == Piece.KING) {
+                System.out.println(piece.color + " 승리!");
+                Game_Manager.game_end = true;
+                return;
+            }
+        }
+
+        //앙파상
+        if (piece instanceof Pawn) {
+            Pawn pawn = (Pawn)piece;
+            pawn.setFirstMove(false);
+            if(get(arrive)==null&&(Math.abs(arrive.x - origin.x) == 1&&Math.abs(arrive.y - origin.y) == 1)&&pawn.canenpassant){
+                System.out.println("앙파상");
+                pawn.canenpassant=false;
+                int direction= (piece.getColor()==Color.WHITE) ? -1:1; 
+                del(new Position(arrive.x,arrive.y+direction));
+            }
+        }
+        
+        del(origin);
+        set(piece, arrive);
+        piece.setPosition(arrive);
+        
+        //캐슬링
+        if (piece instanceof King) {
+            King king = (King)piece;
+            king.setFirstMove(false);
+
+            if (Math.abs(arrive.x - origin.x) == 2) {
+                if (arrive.x == 7) moveRookForCastling(new Position(8, arrive.y), new Position(6, arrive.y));
+                else if (arrive.x == 3) moveRookForCastling(new Position(1, arrive.y), new Position(4, arrive.y));
+            }
+        }
+
+        if (piece instanceof Rook) {
+            ((Rook)piece).setFirstMove(false);
+        }
+        
+        if (piece instanceof Pawn) {
+            Pawn pawn = (Pawn)piece;
+            pawn.setFirstMove(false);
+            //프로모션      
+            if (pawn.promotion()) {
+                System.out.println("프로모션");
+                set(new Queen(pawn.getColor(), pawn.getPosition()), pawn.getPosition());
+            }
+            
+            
+        }
+        
+       
+        
+        
+        lastMovedPiece = piece;
+        lastTo = arrive;
+    }
+
+    private void moveRookForCastling(Position rookOrigin, Position rookTarget) {
+        Base_Piece rook = get(rookOrigin);
+
+        if (rook instanceof Rook) {
+            set(null, rookOrigin);
+            set(rook, rookTarget);
+            rook.setPosition(rookTarget);
+            ((Rook)rook).setFirstMove(false);
+        }
+    }
+
+    
+    public boolean castling(Base_Piece rook, Base_Piece king) {
+        if (!(rook instanceof Rook) || !(king instanceof King)) return false;
+
+        Rook r = (Rook)rook;
+        King k = (King)king;
+
+        if (!r.isFirstMove() || !k.isFirstMove()) return false;
+        if (isCheck(k.getColor())) return false;
+
+        int y = k.getPosition().y;
+        int direction = (r.getPosition().x > k.getPosition().x) ? 1 : -1;
+        int startX = k.getPosition().x + direction;
+        int endX = r.getPosition().x;
+
+        for (int x = startX; x != endX; x += direction) {
+            if (get(new Position(x, y)) != null) return false;
+        }
+
+        Position pass = new Position(k.getPosition().x + direction, y);
+        Position arrive = new Position(k.getPosition().x + direction * 2, y);
+
+        if (!moveable(k, pass)) return false;
+        if (!moveable(k, arrive)) return false;
+
+        return true;
+    }
+
+    //앙파상
+    public boolean enpassant(Pawn pawn) {
+        if (lastMovedPiece == null) return false;
+    
+        if (lastMovedPiece.getPieceType() != Piece.PAWN)
+            return false;
+    
+        if (Math.abs(lastFrom.y - lastTo.y) != 2)
+            return false;
+    
+        if (lastMovedPiece.getColor() == pawn.getColor())
+            return false;
+    
+        if (lastTo.y != pawn.getPosition().y)
+            return false;
+    
+        if (Math.abs(lastTo.x - pawn.getPosition().x) != 1)
+            return false;
+
+        Position target = getEnPassant(pawn);
+
+        if (get(target) != null) return false;
+
+        return true;
+    }
+
+    
+    public Position getEnPassant(Pawn pawn) {
+        int direction = (pawn.getColor() == Color.WHITE) ? 1 : -1;
+        return new Position(lastTo.x, pawn.getPosition().y + direction);
+    }
+    
+
+    
+
+    
+    private void del(Position pos) {
+        board[pos.x - 1][pos.y - 1] = null;
+    }
+
+    private int score(Piece pieceType) {
+        if (pieceType == Piece.PAWN) return 1;
+        else if (pieceType == Piece.BISHOP || pieceType == Piece.KNIGHT) return 3;
+        else if (pieceType == Piece.ROOK) return 5;
+        else if (pieceType == Piece.QUEEN) return 9;
+        else if (pieceType == Piece.KING) return 0;
+        return 0;
+    }
+
+    public boolean isCheck(Color kingColor) {
+        Position kingPos = findKing(kingColor);
+
+        if (kingPos == null) return false;
+
+        Color enemyColor = (kingColor == Color.WHITE) ? Color.BLACK : Color.WHITE;
+        boolean before = checkingMode;
+        checkingMode = true;
+
+        try {
+            for (int y = 1; y <= 8; y++) {
+                for (int x = 1; x <= 8; x++) {
+                    Base_Piece checking = get(new Position(x, y));
+
+                    if (checking == null) continue;
+
+                    if (checking.getColor() == enemyColor) {
+                        checking.generateMoves(this);
+
+                        for (int k = 0; k < checking.getMoveCount(); k++) {
+                            Position move = checking.getMoveList()[k];
+
+                            if (move.x == kingPos.x && move.y == kingPos.y) return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        } finally {
+            checkingMode = before;
+        }
+    }
+
+    private Position findKing(Color kingColor) {
+        for (int y = 1; y <= 8; y++) {
+            for (int x = 1; x <= 8; x++) {
+                Base_Piece piece = get(new Position(x, y));
+
+                if (piece == null) continue;
+
+                if (piece.getPieceType() == Piece.KING && piece.getColor() == kingColor) {
+                    return new Position(x, y);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public void first_setting() {
+        for (int i = 1; i <= 8; i++) {
+            set(new Pawn(Color.WHITE, new Position(i, 2)), new Position(i, 2));
+            set(new Pawn(Color.BLACK, new Position(i, 7)), new Position(i, 7));
+        }
+
+        set(new Rook(Color.WHITE, new Position(1, 1)), new Position(1, 1));
+        set(new Rook(Color.WHITE, new Position(8, 1)), new Position(8, 1));
+        set(new Rook(Color.BLACK, new Position(1, 8)), new Position(1, 8));
+        set(new Rook(Color.BLACK, new Position(8, 8)), new Position(8, 8));
+
+        set(new Knight(Color.WHITE, new Position(2, 1)), new Position(2, 1));
+        set(new Knight(Color.WHITE, new Position(7, 1)), new Position(7, 1));
+        set(new Knight(Color.BLACK, new Position(2, 8)), new Position(2, 8));
+        set(new Knight(Color.BLACK, new Position(7, 8)), new Position(7, 8));
+
+        set(new Bishop(Color.WHITE, new Position(3, 1)), new Position(3, 1));
+        set(new Bishop(Color.WHITE, new Position(6, 1)), new Position(6, 1));
+        set(new Bishop(Color.BLACK, new Position(3, 8)), new Position(3, 8));
+        set(new Bishop(Color.BLACK, new Position(6, 8)), new Position(6, 8));
+
+        set(new Queen(Color.WHITE, new Position(4, 1)), new Position(4, 1));
+        set(new Queen(Color.BLACK, new Position(4, 8)), new Position(4, 8));
+
+        set(new King(Color.WHITE, new Position(5, 1)), new Position(5, 1));
+        set(new King(Color.BLACK, new Position(5, 8)), new Position(5, 8));
+
+        //del(new Position(6,1));
+        //del(new Position(7,1));
+
+
+
+        
+    }
+
+    public void show() {
+        for (int y = 8; y >= 1; y--) {
+            System.out.print(y);
+
+            for (int x = 1; x <= 8; x++) {
+                System.out.print("|");
+
+                Base_Piece piece = get(new Position(x, y));
+
+                if (piece == null) System.out.print("   ");
+                else System.out.print(piece.getShowType());
+            }
+
+            System.out.println("|");
+        }
+
+        for (int i = 0; i < 8; i++) {
+            System.out.print("   ");
+            System.out.print((char)(i + 97));
+        }
+
+        System.out.println();
+    }
+}
+
+class Position {
+    public int x;
+    public int y;
+
+    public Position(int x, int y) {
+        if (x >= 1 && x <= 8) this.x = x;
+        else System.out.println("오류-값 초과(가로)");
+
+        if (y >= 1 && y <= 8) this.y = y;
+        else System.out.println("오류-값 초과(세로)");
+    }
+}
+
+class Base_Piece {
+    public Color color;
+    public Piece pieceType;
+    public Position position;
+
+    protected Position[] moveList = new Position[28];
+    protected int moveCount = 0;
+
+    public Base_Piece(Color color, Piece pieceType, Position position) {
+        this.color = color;
+        this.pieceType = pieceType;
+        this.position = position;
+    }
+
+    public Color getColor() { return color; }
+    public Piece getPieceType() { return pieceType; }
+    public Position getPosition() { return position; }
+    public Position[] getMoveList() { return moveList; }
+    public int getMoveCount() { return moveCount; }
+
+    public String getShowType() {
+        if (color == Color.BLACK) {
+            if (pieceType == Piece.PAWN) return "B_P";
+            else if (pieceType == Piece.BISHOP) return "B_B";
+            else if (pieceType == Piece.KNIGHT) return "B_N";
+            else if (pieceType == Piece.ROOK) return "B_R";
+            else if (pieceType == Piece.KING) return "B_K";
+            else if (pieceType == Piece.QUEEN) return "B_Q";
+        } else {
+            if (pieceType == Piece.PAWN) return "W_P";
+            else if (pieceType == Piece.BISHOP) return "W_B";
+            else if (pieceType == Piece.KNIGHT) return "W_N";
+            else if (pieceType == Piece.ROOK) return "W_R";
+            else if (pieceType == Piece.KING) return "W_K";
+            else if (pieceType == Piece.QUEEN) return "W_Q";
+        }
+
+        return "???";
+    }
+
+    public void setPosition(Position position) {
+        if (position == null) {
+            System.out.println("position이 null입니다");
+            return;
+        }
+
+        this.position = position;
+    }
+
+    public void generateMoves(Board board) {
+        moveCount = 0;
+    }
+
+    protected void slide(int horizontal, int vertical, Board board) {
+        int i = 1;
+
+        while (true) {
+            int dx = i * horizontal + position.x;
+            int dy = i * vertical + position.y;
+
+            if (dx > 8 || dx < 1 || dy > 8 || dy < 1) break;
+
+            Position target = new Position(dx, dy);
+
+            if (board.get(target) == null) {
+                moveList[moveCount++] = target;
+            } else {
+                if (color != board.get(target).color) moveList[moveCount++] = target;
+                break;
+            }
+
+            i++;
+        }
+    }
+}
+
+class Rook extends Base_Piece {
+    private boolean first_move = true;
+
+    public Rook(Color color, Position position) {
+        super(color, Piece.ROOK, position);
+    }
+
+    public void setFirstMove(boolean t) {
+        first_move = t;
+    }
+
+    public boolean isFirstMove() {
+        return first_move;
+    }
+
+    @Override
+    public void generateMoves(Board board) {
+        moveCount = 0;
+
+        slide(0, 1, board);
+        slide(1, 0, board);
+        slide(-1, 0, board);
+        slide(0, -1, board);
+    }
+}
+
+class Bishop extends Base_Piece {
+    public Bishop(Color color, Position position) {
+        super(color, Piece.BISHOP, position);
+    }
+
+    @Override
+    public void generateMoves(Board board) {
+        moveCount = 0;
+
+        slide(1, 1, board);
+        slide(1, -1, board);
+        slide(-1, 1, board);
+        slide(-1, -1, board);
+    }
+}
+
+class Knight extends Base_Piece {
+    public Knight(Color color, Position position) {
+        super(color, Piece.KNIGHT, position);
+    }
+
+    @Override
+    public void generateMoves(Board board) {
+        moveCount = 0;
+
+        int[] moveX = {1, 2, -1, -2, 1, 2, -1, -2};
+        int[] moveY = {2, 1, 2, 1, -2, -1, -2, -1};
+
+        for (int i = 0; i < 8; i++) {
+            int dx = position.x + moveX[i];
+            int dy = position.y + moveY[i];
+
+            if (dx < 1 || dx > 8 || dy < 1 || dy > 8) continue;
+
+            Position target = new Position(dx, dy);
+            Base_Piece targetPiece = board.get(target);
+
+            if (targetPiece == null || targetPiece.color != color) {
+                moveList[moveCount++] = target;
+            }
+        }
+    }
+}
+
+class Pawn extends Base_Piece {
+    private boolean first_move = true;
+    public boolean canenpassant=false;
+    
+    public Pawn(Color color, Position position) {
+        super(color, Piece.PAWN, position);
+    }
+
+    public void setFirstMove(boolean t) {
+        first_move = t;
+    }
+
+    public boolean promotion() {
+        return (color == Color.WHITE && position.y == 8) || (color == Color.BLACK && position.y == 1);
+    }
+
+    @Override
+    public void generateMoves(Board board) {
+        canenpassant = false;
+        moveCount = 0;
+        if(board.enpassant(this)){
+            canenpassant=true;
+            moveList[moveCount++]=board.getEnPassant(this);
+        }
+        diagonal(board);
+        beeline(board);
+    }
+
+    private void diagonal(Board board) {
+        int color_direct = (color == Color.WHITE) ? 1 : -1;
+        int nextY = position.y + color_direct;
+
+        if (nextY < 1 || nextY > 8) return;
+
+        int rightX = position.x + 1;
+
+        if (rightX <= 8) {
+            Position rightTarget = new Position(rightX, nextY);
+            Base_Piece targetPiece = board.get(rightTarget);
+
+            if (targetPiece != null && targetPiece.getColor() != color) {
+                moveList[moveCount++] = rightTarget;
+            }
+        }
+
+        int leftX = position.x - 1;
+
+        if (leftX >= 1) {
+            Position leftTarget = new Position(leftX, nextY);
+            Base_Piece targetPiece = board.get(leftTarget);
+
+            if (targetPiece != null && targetPiece.getColor() != color) {
+                moveList[moveCount++] = leftTarget;
+            }
+        }
+    }
+
+    private void beeline(Board board) {
+        int color_direct = (color == Color.WHITE) ? 1 : -1;
+        int oneY = position.y + color_direct;
+
+        if (oneY < 1 || oneY > 8) return;
+
+        Position oneStep = new Position(position.x, oneY);
+
+        if (board.get(oneStep) != null) return;
+
+        moveList[moveCount++] = oneStep;
+
+        int twoY = position.y + color_direct * 2;
+
+        if (first_move && twoY >= 1 && twoY <= 8) {
+            Position twoStep = new Position(position.x, twoY);
+
+            if (board.get(twoStep) == null) {
+                moveList[moveCount++] = twoStep;
+            }
+        }
+    }
+
+}
+
+class Queen extends Base_Piece {
+    public Queen(Color color, Position position) {
+        super(color, Piece.QUEEN, position);
+    }
+
+    @Override
+    public void generateMoves(Board board) {
+        moveCount = 0;
+
+        slide(0, 1, board);
+        slide(1, 0, board);
+        slide(-1, 0, board);
+        slide(0, -1, board);
+
+        slide(1, 1, board);
+        slide(1, -1, board);
+        slide(-1, 1, board);
+        slide(-1, -1, board);
+    }
+}
+
+class King extends Base_Piece {
+    private boolean first_move = true;
+
+    public King(Color color, Position position) {
+        super(color, Piece.KING, position);
+    }
+
+    public void setFirstMove(boolean t) {
+        first_move = t;
+    }
+
+    public boolean isFirstMove() {
+        return first_move;
+    }
+
+    @Override
+    public void generateMoves(Board board) {
+        moveCount = 0;
+
+        int[] moveX = {1, 1, 1, 0, 0, -1, -1, -1};
+        int[] moveY = {1, 0, -1, 1, -1, -1, 0, 1};
+
+        for (int i = 0; i < 8; i++) {
+            int dx = position.x + moveX[i];
+            int dy = position.y + moveY[i];
+
+            if (dx < 1 || dx > 8 || dy < 1 || dy > 8) continue;
+
+            Position target = new Position(dx, dy);
+            Base_Piece targetPiece = board.get(target);
+
+            if (targetPiece == null || targetPiece.color != color) {
+                moveList[moveCount++] = target;
+            }
+        }
+
+        if (!board.isCheckingMode()) {
+            Base_Piece rightRook = board.get(new Position(8, position.y));
+            Base_Piece leftRook = board.get(new Position(1, position.y));
+
+            if (board.castling(rightRook, this)) castling_on(8);
+            if (board.castling(leftRook, this)) castling_on(1);
+        }
+    }
+
+    private void castling_on(int rook_direction) {
+        if (rook_direction == 8) moveList[moveCount++] = new Position(7, position.y);
+        else if (rook_direction == 1) moveList[moveCount++] = new Position(3, position.y);
+    }
+}
